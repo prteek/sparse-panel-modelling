@@ -4,8 +4,8 @@
 #   dataset-card  only the dataset card (CI: the tables are rebuilt and published by hand)
 #   space         space/ (the Gradio app reads the dataset at runtime)
 #   model         sparse_panel/model.py with model/ (code and training recipe, no weights)
-#   blog          the post's figures (blog/assets/) to prteek/sparse-panel-demo under blog/assets/, where the post links
-#                 them
+#   blog          the post's figures (blog/assets/) to the public bucket prteek/assets/sparse-panel-modelling/, where
+#                 the post links them
 # Usage: ./publish.sh [message] [dataset|dataset-card|space|model|blog ...]   (default: dataset space model)
 # Set HF_CLI=hf to use an installed hf CLI instead of the project environment (as CI does).
 set -euo pipefail
@@ -34,7 +34,7 @@ for t in "${targets[@]}"; do
       cp sparse_panel/model.py model/example.py model/README.md "$stage/model/"
       "${hf[@]}" upload prteek/sparse-panel-demo "$stage/model" . --repo-type model --commit-message "$msg" ;;
     blog)
-      "${hf[@]}" upload prteek/sparse-panel-demo blog/assets blog/assets --repo-type dataset --commit-message "$msg" ;;
+      "${hf[@]}" buckets sync blog/assets hf://buckets/prteek/assets/sparse-panel-modelling ;;
     *)
       echo "unknown target: $t" >&2; exit 1 ;;
   esac
