@@ -1,0 +1,29 @@
+# Publish to Hugging Face with `hf publish -m "message" [target ...]` (the hf-publish extension:
+# `hf extensions install prteek/hf-publish`; locally `hf auth login` as prteek, in CI HF_TOKEN). Run it as
+# `uv run hf publish ...` to upload with the project's hf.
+# `dataset-card` uploads only the dataset card (what CI publishes: the tables are rebuilt and published by hand).
+default = ["dataset", "space", "model"]
+
+# prteek/sparse-panel-demo: the outputs/ tables from dataset/precompute.py, with dataset/README.md as the card
+[targets.dataset]
+repo = "prteek/sparse-panel-demo"
+type = "dataset"
+files = { "." = ["outputs/*.parquet", "outputs/meta.json", "dataset/README.md"] }
+
+# prteek/sparse-panel-demo: the Gradio app, which reads the dataset at runtime
+[targets.space]
+repo = "prteek/sparse-panel-demo"
+type = "space"
+files = { "." = ["space/app.py", "space/README.md", "space/requirements.txt"] }
+
+# prteek/sparse-panel-demo: sparse_panel/model.py with model/ (code and training recipe, no weights)
+[targets.model]
+repo = "prteek/sparse-panel-demo"
+type = "model"
+files = { "." = ["sparse_panel/model.py", "model/example.py", "model/README.md"] }
+
+# the post's figures, in the public bucket where the post links them
+[targets.blog]
+type = "bucket"
+bucket = "prteek/assets/sparse-panel-modelling"
+dir = "blog/assets"

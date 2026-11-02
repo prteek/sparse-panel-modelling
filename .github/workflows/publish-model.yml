@@ -6,7 +6,7 @@ on:
     paths:
       - sparse_panel/model.py
       - model/**
-      - publish.sh
+      - publish.toml
       - .github/workflows/publish-model.yml
   workflow_dispatch:
 
@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
-      HF_CLI: hf
+      HF_HUB_DISABLE_UPDATE_CHECK: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -34,5 +34,7 @@ jobs:
           mkdir smoke
           cp sparse_panel/model.py model/example.py smoke/
           cd smoke && python example.py
+      - name: Install the hf-publish extension
+        run: hf extensions install prteek/hf-publish
       - name: Upload to the model repo
-        run: ./publish.sh "Deploy ${GITHUB_SHA::7} from GitHub" model
+        run: hf publish -m "Deploy ${GITHUB_SHA::7} from GitHub" model

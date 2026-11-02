@@ -25,7 +25,7 @@ blog/                  Quarto write-up -> markdown for the Hugging Face article 
 space/                 Gradio app (app.py), Space card and requirements
 dataset/               precompute.py (builds the demo's tables in outputs/) and the dataset card
 model/                 model card and a runnable example (model.py is copied from sparse_panel/)
-publish.sh             upload any of dataset / space / model to Hugging Face
+publish.toml           what `hf publish` uploads: any of dataset / space / model
 wait_for_space.py      CI: wait until the Space runs the uploaded app
 tests/                 checks that the blog's sparse data is reproduced exactly
 data/, outputs/        downloaded data and generated tables (not in git)
@@ -41,7 +41,7 @@ uv run python -m sparse_panel.cv                           # re-run the blog's C
 
 uv run python dataset/precompute.py                        # demo tables in outputs/ (~30 s)
 uv run python space/app.py                                 # app on http://127.0.0.1:7860
-./publish.sh "message" space                               # publish (targets: dataset, space, model; default all)
+uv run hf publish -m "message" space                       # publish (targets: dataset, space, model; default all)
 
 uv run pytest -q
 ```
@@ -55,7 +55,7 @@ Pushes to `main` publish to Hugging Face through `.github/workflows/` (each can 
   (restarting it once if the upload didn't trigger a rebuild)
 - `publish-model.yml`: when `sparse_panel/model.py` or `model/` changes; runs the example, then uploads
 - `publish-dataset.yml`: when the dataset card changes; uploads the card only. The tables are rebuilt with
-  `precompute.py` and published by hand (`./publish.sh "message" dataset`), so the published predictions
+  `precompute.py` and published by hand (`uv run hf publish -m "message" dataset`), so the published predictions
   stay exactly the ones fitted and checked locally.
 
 The blog's sparse data depends on the order the station files are stacked in, which is pinned in

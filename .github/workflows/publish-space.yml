@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - space/**
-      - publish.sh
+      - publish.toml
       - wait_for_space.py
       - .github/workflows/publish-space.yml
   workflow_dispatch:
@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
-      HF_CLI: hf
+      HF_HUB_DISABLE_UPDATE_CHECK: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -28,7 +28,9 @@ jobs:
       - run: pip install huggingface_hub==2.3.0
       - name: Check the app compiles
         run: python -m py_compile space/app.py
+      - name: Install the hf-publish extension
+        run: hf extensions install prteek/hf-publish
       - name: Upload to the Space
-        run: ./publish.sh "Deploy ${GITHUB_SHA::7} from GitHub" space
+        run: hf publish -m "Deploy ${GITHUB_SHA::7} from GitHub" space
       - name: Wait until the Space runs the new commit
         run: python wait_for_space.py prteek/sparse-panel-demo

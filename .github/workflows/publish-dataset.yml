@@ -1,7 +1,7 @@
 name: Publish dataset card
 
 # Only the card is published from CI. The tables are rebuilt with dataset/precompute.py and uploaded by
-# hand (./publish.sh "message" dataset): refitting on a CI runner would change the published predictions
+# hand (`hf publish -m "message" dataset`): refitting on a CI runner would change the published predictions
 # in the last decimals.
 on:
   push:
@@ -20,12 +20,14 @@ jobs:
     runs-on: ubuntu-latest
     env:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
-      HF_CLI: hf
+      HF_HUB_DISABLE_UPDATE_CHECK: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install huggingface_hub==2.3.0
+      - name: Install the hf-publish extension
+        run: hf extensions install prteek/hf-publish
       - name: Upload the dataset card
-        run: ./publish.sh "Deploy ${GITHUB_SHA::7} from GitHub" dataset-card
+        run: hf publish -m "Deploy ${GITHUB_SHA::7} from GitHub" dataset-card
