@@ -85,16 +85,25 @@ def figure(t: dict, rows: pd.DataFrame) -> go.Figure:
     return fig
 
 
-def error_table(m: pd.DataFrame) -> pd.DataFrame:
-    tab = m.pivot_table(index="estimator", columns="day_type", values="error")
+def error_table(m: pd.DataFrame) -> str:
+    """Markdown table, one row per day type and a column per estimator (narrow enough for the side column)."""
+    tab = m.pivot_table(index="day_type", columns="estimator", values="error")
     days = m.groupby("day_type")["days"].max()
-    cols = [c for c in DAY_TYPES if c in tab]
-    tab = tab[cols].reindex(list(STYLE)).map(lambda v: f"{v:.3f}")
-    tab.loc["days"] = [f"{days[c]:,}" for c in cols]  # counts as a row keeps the headers narrow
-    return tab.reset_index()
+    best = tab.idxmin(axis=1)
+    lines = ["| day type | " + " | ".join(STYLE) + " |", "|:--|" + "--:|" * len(STYLE)]
+    for d in [c for c in DAY_TYPES if c in tab.index]:
+        cells = [f"**{tab.loc[d, e]:.3f}**" if e == best[d] else f"{tab.loc[d, e]:.3f}" for e in STYLE]
+        lines.append(f"| {d} ({days[d]:,}) | " + " | ".join(cells) + " |")
+    return "\n".join(lines)
 
 
 T = load()
+# the error table in the narrow left column: compact, numbers on one line
+CSS = """
+#side table { font-size: 0.95em; }
+#side th, #side td { padding: 4px 6px; }
+#side td:not(:first-child) { white-space: nowrap; }
+"""
 
 
 def view(label: str, pollutant: str):
@@ -113,23 +122,25 @@ with gr.Blocks(title="Sparse panel demo") as demo:
     gr.Markdown(
         "# Smooth levels from sparse, gappy data\n"
         "Hourly PM2.5 and PM10 from 12 Beijing monitoring stations are thinned to about 1.2 hourly readings a day, as in the "
-        "blog post, with gaps; each station group below is degraded further in its own way. "
+        "blog post, with gaps; each station group is degraded further in its own way. "
         "Three estimators try to recover the slow underlying level: a **joint network** that models both "
         "pollutants together, the same network fitted to **one pollutant at a time**, and a **±15-day mean** of the "
         f"readings. The truth is the 31-day moving average of the full data. Method and discussion: [blog post]({BLOG_URL})."
     )
-    with gr.Row(equal_height=True):
-        label = gr.Dropdown(list(LABEL_NOTES), value="regular", label="Station group")
-        pollutant = gr.Radio(["PM2.5", "PM10"], value="PM2.5", label="Pollutant")
-    note = gr.Markdown()
-    plot = gr.Plot(show_label=False)
-    gr.Markdown("**Error against the 31-day MA** (mean absolute log error; 0.15 ≈ 15%)")
-    table = gr.Dataframe(interactive=False, show_label=False)
-    gr.Markdown("observed: days with a reading · unobserved: no reading, outside the gaps · "
-                "gap: inside a gap block")
-    gr.Markdown("Data: Beijing Multi-Site Air Quality, UCI Machine Learning Repository (CC BY 4.0). "
-                "Labels are assigned once with a fixed seed: each degraded group has one urban and one suburban "
-                "station.")
+    with gr.Row(equal_height=False):
+        with gr.Column(scale=2, min_width=360, variant="panel", elem_id="side"):
+            label = gr.Dropdown(list(LABEL_NOTES), value="regular", label="Station group")
+            pollutant = gr.Radio(["PM2.5", "PM10"], value="PM2.5", label="Pollutant")
+            note = gr.Markdown()
+            gr.Markdown("**Error against the 31-day MA** (mean absolute log error; 0.15 ≈ 15%)")
+            table = gr.Markdown()
+            gr.Markdown("Best in bold; day counts in brackets. observed: days with a reading · unobserved: no "
+                        "reading, outside the gaps · gap: inside a gap block")
+            gr.Markdown("Data: Beijing Multi-Site Air Quality, UCI Machine Learning Repository (CC BY 4.0). "
+                        "Labels are assigned once with a fixed seed: each degraded group has one urban and one "
+                        "suburban station.")
+        with gr.Column(scale=5):
+            plot = gr.Plot(show_label=False)
 
     outputs = [note, plot, table, pollutant]
     for control in (label, pollutant):
@@ -137,4 +148,4 @@ with gr.Blocks(title="Sparse panel demo") as demo:
     demo.load(view, [label, pollutant], outputs)
 
 if __name__ == "__main__":
-    demo.launch()
+    demo.launch(css=CSS)
