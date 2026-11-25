@@ -72,6 +72,7 @@ This post walks through a small PyTorch network that does this for **two related
 - **Weight** each observation by how many raw readings went into it.
 - Make smoothness **explicit** with fixed Gaussian time bumps and a curvature penalty over every day, observed or not.
 - On deliberately thinned Beijing PM2.5/PM10 data, the network carries the level through long gaps and very sparse stations far better than a moving average, and the joint model **recovers a series it never saw**. The price: where data is plentiful, separate single-target models are slightly more accurate.
+- **Confidence bands** come from a bootstrap ensemble, calibrated against the same network fitted on the full data. They widen where a series has little data and cover what they claim to, once a small bias from averaging few readings is fixed.
 
 ## The problem
 
@@ -490,7 +491,182 @@ bias = res[
 ]["bias"].mean()
 ```
 
-The network's level sits about `{python} f"{-bias:.2f}"` below the moving average on the log scale (roughly `{python} f"{100 * (1 - np.exp(bias)):.0f}"`%). It is fitted to logs of means over one or two hours, and the log of a mean over few readings is lower on average than the log of a mean over 24 (Jensen's inequality). The usual lognormal correction $+\tfrac12\sigma^2$ overshoots by about as much the other way, because the reading-level spread mixes within-day and between-day variation.
+The network's level sits about `{python} f"{-bias:.2f}"` below the moving average on the log scale (roughly `{python} f"{100 * (1 - np.exp(bias)):.0f}"`%). It is fitted to logs of means over one or two hours, and the log of a mean over few readings is lower on average than the log of a mean over 24 (Jensen's inequality). The usual lognormal correction $+\tfrac12\sigma^2$ overshoots by about as much the other way, because the reading-level spread mixes within-day and between-day variation. The next section fixes it, because a confidence band around a biased curve would be in the wrong place.
+
+## Confidence bands
+
+A smooth curve looks equally certain everywhere. It isn't: at a station that reports most days the level is pinned down, while at Huairou, or for Dingling's PM10, it is mostly borrowed from elsewhere. A band around the curve should show the difference.
+
+**What the band is for.** The level in this post is the network's own smooth curve. The band answers one question: how far might the curve fitted to the sparse data be from the curve **the same network would draw through all the data**? That is the uncertainty that comes from which readings happened to be kept.
+
+```{python}
+CAL = ["Aotizhongxin", "Guanyuan", "Nongzhanguan", "Wanliu", "Changping", "Shunyi"]
+cfg_j = {**cfg, "jensen": True}
+
+# the known answer: the same network fitted on the full data
+enc_full = Encoding.fit(full, end=full["date"].max())
+target = predict(fit(enc_full, enc_full.wide(full), cfg_j, steps), enc_full, enc_full.grid())
+definition_gap = (
+    target.merge(level, on=KEY + ["pollutant"])
+    .pipe(lambda d: np.mean(np.abs(np.log(d["pred"]) - np.log(d["value"]))))
+)
+```
+
+It is **not** a range for the 31-day moving average. Even with every hour of data, the network's curve is `{python} f"{definition_gap:.2f}"` (mean absolute log difference) from the moving average, because at $\lambda = 10^5$ it smooths over roughly two months. That gap is a choice of definition, not uncertainty, and no amount of data removes it.
+
+Three steps get from one curve to a band.
+
+### Step 1: remove the bias
+
+```{python}
+from sparse_panel.data import download, load_hourly
+from sparse_panel.model import FULL_HOURS
+
+hourly = load_hourly(download())
+hrng = np.random.default_rng(0)
+by_n = []
+for t in TARGETS:
+    x = hourly[["station", "date", t]].dropna().rename(columns={t: "v"})
+    x = x.assign(r=hrng.random(len(x))).sort_values(["station", "date", "r"])
+    x["rank"] = x.groupby(["station", "date"]).cumcount()
+    day = np.log(x.groupby(["station", "date"])["v"].mean())
+    for n in [1, 2, 4, 12]:
+        gap_n = (np.log(x[x["rank"] < n].groupby(["station", "date"])["v"].mean()) - day).mean()
+        by_n.append({"hours": n, "pollutant": t, "gap": gap_n, "b": -gap_n / (1 / n - 1 / FULL_HOURS)})
+by_n = pd.DataFrame(by_n)
+shown_n = by_n.pivot_table(index="hours", columns="pollutant", values=["gap", "b"])
+shown_n = shown_n[[(v, t) for v in ["gap", "b"] for t in TARGETS]].round(3)
+shown_n.columns = [f"{t}: {'gap' if v == 'gap' else 'implied b'}" for v, t in shown_n.columns]
+display(Markdown(shown_n.reset_index().to_markdown(index=False)))
+```
+
+Draw $n$ random hours from each full day and compare the log of their mean with the log of the full day's mean. The gap is almost exactly $-b\,(1/n - 1/24)$, with the same $b$ at every $n$. So the loss should expect a reading of $n$ hours to sit that far below the level:
+
+$$
+\mathbb{E}[\,y_{ij} \mid n_{ij}\,] = \mu_{ij} - b_j \left(\frac{1}{n_{ij}} - \frac{1}{24}\right)
+$$
+
+with $b_j$ learned per pollutant like $\sigma_j$ and $\tau_j$. $\mu$ is then the level of full-day means. In code it is one line at the top of the loss, switched on with `cfg["jensen"] = True`:
+
+```python
+def nll(mu, model, y, mask, n, weights=None):
+    if hasattr(model, "log_b"):  # expected log of an n-hour mean, below the full-day level
+        mu = mu - torch.exp(model.log_b) / model.y_std * (1 / n - 1 / FULL_HOURS)
+    var = torch.exp(2 * model.log_sigma) / n + torch.exp(2 * model.log_tau)
+    out = 0.5 * (torch.log(var) + (y - mu) ** 2 / var)
+    m = mask if weights is None else mask * weights[:, None]
+    return (out * m).sum() / m.sum()
+```
+
+```{python}
+m_j = fit(enc, w, cfg_j, steps)
+b_learned = m_j.jensen_b()
+pred_j = predict(m_j, enc, grid)
+bias_j = np.mean(  # as `bias` above: the mean of the three groups' biases
+    [
+        c[groups[g]][KEY + ["pollutant"]]
+        .merge(level, on=KEY + ["pollutant"])
+        .merge(pred_j, on=KEY + ["pollutant"])
+        .pipe(lambda d: np.mean(np.log(d["pred"]) - np.log(d["value"])))
+        for g in ["observed", "unobserved", "long gap"]
+    ]
+)
+b_measured = by_n[by_n["hours"] == 1].set_index("pollutant")["b"]
+```
+
+$b$ needs its own, faster learning rate (it starts small, and the default leaves it half-way after 100 steps). It learns `{python} f"{b_learned[0]:.3f}"` for PM2.5 and `{python} f"{b_learned[1]:.3f}"` for PM10, against `{python} f"{b_measured['PM2.5']:.3f}"` and `{python} f"{b_measured['PM10']:.3f}"` measured from single hours above, and the bias on regular stations goes from `{python} f"{bias:.3f}"` to `{python} f"{bias_j:.3f}"`. Tying $b$ to $\tfrac12\sigma^2$ instead overshoots, for the reason above: $\sigma$ also carries day-to-day variation.
+
+### Step 2: a bootstrap ensemble
+
+Refit the network ten times from scratch. Each fit gets its own seed and its own random weight on every station-day in the loss, drawn from an Exp(1) distribution: a **Bayesian bootstrap**. Every fit sees a slightly different version of the data, so where a series rests on a few readings the fits disagree, and where it rests on many they don't. The estimate is the mean of the ten log levels; the spread is their standard deviation.
+
+```python
+def bootstrap_weights(n_rows, seed):
+    return torch.tensor(np.random.default_rng([seed, 7]).exponential(size=n_rows), dtype=torch.float32)
+
+
+logs = []
+for seed in range(1, 11):
+    model = fit(enc, w, {**cfg, "jensen": True, "seed": seed}, steps,
+                weights=bootstrap_weights(len(w), seed))  # weights multiply each row's NLL term
+    logs.append(np.log(predict(model, enc, grid)["pred"]))
+log_mean, log_sd = np.mean(logs, axis=0), np.std(logs, axis=0, ddof=1)
+```
+
+### Step 3: calibrate against a known answer
+
+```{python}
+from sparse_panel.intervals import bands, calibrate_k, ensemble, z
+
+ens = ensemble(enc, w, cfg_j, steps)
+cc = (
+    ens.merge(target.rename(columns={"pred": "target"}), on=KEY + ["pollutant"])
+    .merge(level.rename(columns={"value": "ma"})[KEY + ["pollutant", "ma"]], on=KEY + ["pollutant"], how="left")
+)
+cc["e"] = cc["log_mean"] - np.log(cc["target"])
+regular_cells = c[regular][KEY + ["pollutant"]]
+cal = cc[cc["station"].isin(CAL)].merge(regular_cells, on=KEY + ["pollutant"])
+K = calibrate_k(cal["e"], cal["log_sd"])
+band_rows = []
+for gname, sel in groups.items():
+    q = c[sel & ~c["station"].isin(CAL)][KEY + ["pollutant"]].merge(cc, on=KEY + ["pollutant"])
+    band_rows.append(
+        {
+            "group": gname,
+            "station-days": f"{len(q):,}",
+            "95% band covers": f"{(q['e'].abs() <= z(0.95) * K * q['log_sd']).mean():.0%}",
+            "80% band covers": f"{(q['e'].abs() <= z(0.80) * K * q['log_sd']).mean():.0%}",
+            "95% half-width": f"±{(z(0.95) * K * q['log_sd']).median():.2f}",
+        }
+    )
+band_tab = pd.DataFrame(band_rows).set_index("group")
+display(Markdown(band_tab.reset_index().to_markdown(index=False, colalign=["left"] + ["right"] * 4)))
+HW = {g: float(r["95% half-width"][1:]) for g, r in band_tab.iterrows()}
+```
+
+The ten fits share the network, its settings and its training, so their spread misses some of the error, and the band is widened by a factor $K$: mean $\pm\, 1.96\,K \times$ spread. $K$ has to be set where the answer is known. Here that is easy, because we thinned the data ourselves: the known answer is the same network (bias fix included) fitted on the full data. $K$ is set on six stations (four urban, two suburban) so that 95% of their days fall inside the 95% band, which gives $K =$ `{python} f"{K:.2f}"`. The table checks it on the **other six**, which include Huairou and Dingling's dropped PM10, so neither had a say in $K$.
+
+The band does what it should. It is narrowest on days with a reading (±`{python} f"{HW['observed']:.2f}"` on the log scale, so roughly ±`{python} f"{100 * HW['observed']:.0f}"`%) and widest where the series has least of its own data: ±`{python} f"{HW['very sparse station']:.2f}"` at the very sparse station, ±`{python} f"{HW['dropped series']:.2f}"` for the dropped series. Those wider bands still cover. It barely widens in long gaps: at this much smoothing a 20–60 day gap is shorter than the curve's own reach, and the band over-covers there.
+
+```{python}
+fig, axes = plt.subplots(3, 1, figsize=(14, 9.6), sharex=True)
+show = bands(cc, K)
+for ax, (st, pol, label) in zip(
+    axes,
+    [
+        (VERY_SPARSE, "PM2.5", "very sparse station"),
+        (DROPPED[0], DROPPED[1], "dropped series"),
+        ("Dongsi", "PM10", "regular, with gaps"),
+    ],
+):
+    s = show[(show["station"] == st) & (show["pollutant"] == pol)].sort_values("date")
+    ax.fill_between(s["date"], s["lower"], s["upper"], color="tab:blue", alpha=0.25, lw=0, label="95% band")
+    ax.plot(s["date"], s["pred"], color="tab:blue", lw=1.6, label="level (sparse data, ensemble mean)")
+    ax.plot(s["date"], s["target"], color="black", lw=1.2, label="level (same network, full data)")
+    ax.plot(s["date"], s["ma"], color="0.5", lw=0.8, ls="--", label=MA)
+    o = train[(train["station"] == st) & (train["pollutant"] == pol)]
+    ax.scatter(o["date"], o["value"], s=3 + 3 * o["n"], color="0.35", alpha=0.4, label="sparse readings")
+    ax.set_yscale("log")
+    ax.set_ylim(5, 600)
+    ax.set_title(f"{st} · {pol} ({label})", fontsize=9)
+    ax.tick_params(labelsize=8)
+axes[0].legend(fontsize=7, loc="upper right", ncol=5)
+fig.tight_layout()
+figure(
+    fig,
+    "bands",
+    "95% bands at Huairou (very sparse), Dingling PM10 (dropped) and Dongsi PM10 (regular)",
+    f"95% bands (K = {K:.2f}). Black: the known answer, the same network fitted on the full data. "
+    f"Dashed: the {MA}, which the band is not meant to cover.",
+)
+```
+
+A few things that did not work, or need care:
+
+- **Seeds alone give almost no spread.** Ten fits that differ only in their random start land within a fraction of a percent of each other. Training noise is not where the uncertainty is.
+- **Weights shared across stations.** Same-day readings across Beijing are highly correlated, so one weight per *day* (shared by every station) looks more principled. Its spread is larger but almost the same everywhere, so once scaled to cover the regular stations it under-covers the sparse and dropped series. Per-station-day weights let the band respond to each series' own data.
+- **One $K$ for one level.** Errors have heavier tails than a normal distribution, so a $K$ set for the 95% band makes the 80% band too wide (see the table). Set $K$ at the level you will publish.
+- **The known answer.** Here it comes from the full data. On a real panel you don't have that, but you can make one: thin your best-observed series the way your data is thinned, fit on the thinned version, and use the fit on the full version as the answer.
 
 ## Lessons learned
 
@@ -501,6 +677,7 @@ The network's level sits about `{python} f"{-bias:.2f}"` below the moving averag
 - **Share across locations with offsets.** A thin station falls back to its area instead of doing nothing.
 - **Know what the network cannot see.** Pollution across Beijing moves together day to day because the weather is citywide. Moving averages pick that up from same-day readings; the network's only notion of time is a smooth curve. A shared day-level effect is the obvious next step.
 - **Decide the smoothness, don't tune it.** Validated on noisy readings, a weaker penalty always looks slightly better because it follows real short episodes. How smooth the level should be is a choice about what the level *means*. Freeze it and let cross-validation pick the rest.
+- **A band needs a known answer for the same quantity.** Checked against the moving average, the bands looked too narrow everywhere. The gap was the difference between two definitions of "level", not uncertainty. Calibrate against the level your model actually estimates.
 - **A mixed-effects GAM is a strong alternative.** Area curves with station deviations shrunk towards them, fitted jointly to both pollutants, beat the network in every group *when the smoothness is set by hand*. Left to REML it follows weekly swings and does much worse. Tuned with the same look-ahead CV as the network, it is pushed to a nearly flat curve and does worse than the network: the CV only checks the 15 days just past the end of the data, where any flexible spline goes wrong, so it picks the stiffest one. The tuning target, not the model, sets the smoothness.
 
 ## Try it on your own panel
@@ -516,6 +693,16 @@ CFG = dict(rough=1e5, spacing=30, lr=5e-3, hidden=64, weight_decay=1e-4,
 enc = Encoding.fit(panel, end=panel["date"].max())
 model = fit(enc, enc.wide(panel), CFG, steps=100)  # use=["PM2.5"] for a single-target model
 level = predict(model, enc, enc.grid())             # every location × day, observed or not
+```
+
+For bands, use the bias fix and an ensemble (`sparse_panel.intervals` in the [code repo](https://github.com/prteek/sparse-panel-modelling)), then set $K$ on series where you know the answer:
+
+```python
+from sparse_panel.intervals import bands, calibrate_k, ensemble
+
+ens = ensemble(enc, enc.wide(panel), {**CFG, "jensen": True}, steps=100)  # 10 bootstrap fits
+K = calibrate_k(log_error, log_sd)  # on held-out series: ensemble mean - known level, and the spread
+level = bands(ens, K)               # pred, lower, upper
 ```
 
 `example.py` in the [model repo](https://huggingface.co/prteek/sparse-panel-demo) runs this end to end on a small synthetic panel. Or open the [Space](https://huggingface.co/spaces/prteek/sparse-panel-demo), choose how many readings to keep and which stations to look at, and compare the joint network, single-target networks and the ±15-day mean against the true level.

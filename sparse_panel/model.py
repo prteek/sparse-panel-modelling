@@ -6,6 +6,13 @@ The model of the blog post "Smooth Levels from Sparse, Gappy Panels" (huggingfac
 - time enters only through fixed Gaussian bumps, so the level is a smooth function of time;
 - loss = Gaussian NLL of an observed daily mean of n hours, variance sigma^2 / n + tau^2;
 - a roughness penalty on the second difference of every station's predicted series over the full day grid.
+
+Options beyond the blog post (off by default, so the post's fits are unchanged):
+- cfg["jensen"]: the log of a mean of n hours sits below the log of the full day's mean (Jensen's inequality), by
+  about b (1/n - 1/FULL_HOURS) with b ~ 0.17 here. With this on, an observation's expected value is
+  mu - b (1/n - 1/FULL_HOURS), b learned per target (its own Adam learning rate cfg["b_lr"]), so mu is the level of
+  full-day means. Tying b to sigma^2 / 2 instead overshoots: sigma also carries between-day noise.
+- fit(weights=...): a weight per row (station x day) in the NLL, for bootstrap ensembles.
 """
 from dataclasses import dataclass
 
@@ -16,6 +23,7 @@ from torch import nn
 
 TARGETS = ["PM2.5", "PM10"]
 KEY = ["station", "date"]
+FULL_HOURS = 24  # hours in a complete day: the level is that of full-day means
 
 
 @dataclass
@@ -82,7 +90,7 @@ class TimeBasis(nn.Module):
 
 
 class PrevailingNet(nn.Module):
-    def __init__(self, enc: Encoding, dim_loc: int = 8, hidden: int = 64, spacing: int = 30):
+    def __init__(self, enc: Encoding, dim_loc: int = 8, hidden: int = 64, spacing: int = 30, jensen: bool = False):
         super().__init__()
         self.time = TimeBasis(enc.n_days, spacing)
         self.area = nn.Embedding(len(enc.areas), dim_loc)
@@ -96,6 +104,13 @@ class PrevailingNet(nn.Module):
         self.log_tau = nn.Parameter(torch.full((len(TARGETS),), -1.0))
         self.register_buffer("area_of", torch.tensor([enc.areas.index(enc.station_area[s]) for s in enc.stations]))
         self.n_days = enc.n_days
+        if jensen:  # b per target in log units, from a small start
+            self.log_b = nn.Parameter(torch.full((len(TARGETS),), -3.0))
+            self.register_buffer("y_std", torch.tensor(enc.y_std, dtype=torch.float32))
+
+    def jensen_b(self):
+        """Learned b per target (log units), or None."""
+        return torch.exp(self.log_b).detach().numpy() if hasattr(self, "log_b") else None
 
     def forward(self, x):
         loc = self.area(x["area"]) + self.station(x["station"])
@@ -110,10 +125,13 @@ class PrevailingNet(nn.Module):
         return self(x).view(len(s), self.n_days, len(TARGETS))
 
 
-def nll(mu, model, y, mask, n):
+def nll(mu, model, y, mask, n, weights=None):
+    if hasattr(model, "log_b"):  # expected log of an n-hour mean, below the full-day level
+        mu = mu - torch.exp(model.log_b) / model.y_std * (1 / n - 1 / FULL_HOURS)
     var = torch.exp(2 * model.log_sigma) / n + torch.exp(2 * model.log_tau)
     out = 0.5 * (torch.log(var) + (y - mu) ** 2 / var)
-    return (out * mask).sum() / mask.sum()
+    m = mask if weights is None else mask * weights[:, None]
+    return (out * m).sum() / m.sum()
 
 
 def roughness(model):
@@ -121,16 +139,21 @@ def roughness(model):
     return (mu[:, 2:] - 2 * mu[:, 1:-1] + mu[:, :-2]).pow(2).mean()
 
 
-def fit(enc, w, cfg, steps, use=TARGETS, on_checkpoint=None, checkpoints=()):
-    """Full-batch Adam on a cosine schedule spanning `cfg['schedule']` steps (same meaning in CV and final fit)."""
+def fit(enc, w, cfg, steps, use=TARGETS, on_checkpoint=None, checkpoints=(), weights=None):
+    """Full-batch Adam on a cosine schedule spanning `cfg['schedule']` steps (same meaning in CV and final fit).
+
+    `weights`: optional tensor, one weight per row of `w` in the NLL."""
     torch.manual_seed(cfg.get("seed", 0))
-    model = PrevailingNet(enc, hidden=cfg["hidden"], spacing=cfg["spacing"])
-    opt = torch.optim.Adam(model.parameters(), lr=cfg["lr"], weight_decay=cfg["weight_decay"])
+    model = PrevailingNet(enc, hidden=cfg["hidden"], spacing=cfg["spacing"], jensen=cfg.get("jensen", False))
+    groups = [dict(params=[p for name, p in model.named_parameters() if name != "log_b"])]
+    if hasattr(model, "log_b"):
+        groups.append(dict(params=[model.log_b], lr=cfg.get("b_lr", 0.05), weight_decay=0.0))
+    opt = torch.optim.Adam(groups, lr=cfg["lr"], weight_decay=cfg["weight_decay"])
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, cfg["schedule"])
     x, (y, mask, n) = enc.inputs(w), enc.targets(w, use)
     for step in range(1, steps + 1):
         model.train()
-        loss = (nll(model(x), model, y, mask, n) + cfg["rough"] * roughness(model)
+        loss = (nll(model(x), model, y, mask, n, weights) + cfg["rough"] * roughness(model)
                 + cfg["station_l2"] * model.station.weight.pow(2).mean())
         opt.zero_grad()
         loss.backward()

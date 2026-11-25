@@ -8,7 +8,10 @@ default = ["dataset", "space", "model"]
 [targets.dataset]
 repo = "prteek/sparse-panel-demo"
 type = "dataset"
-files = { "." = ["outputs/*.parquet", "outputs/meta.json", "dataset/README.md"] }
+# (listed by name: outputs/ also holds the experiments' caches, which are not part of the dataset)
+files = { "." = ["outputs/labels.parquet", "outputs/truth.parquet", "outputs/readings.parquet", "outputs/gaps.parquet",
+                 "outputs/predictions.parquet", "outputs/metrics.parquet", "outputs/full_fit.parquet",
+                 "outputs/bands.parquet", "outputs/meta.json", "dataset/README.md"] }
 
 # prteek/sparse-panel-demo: the Gradio app, which reads the dataset at runtime
 [targets.space]

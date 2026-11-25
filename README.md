@@ -11,7 +11,8 @@ on Hugging Face: the write-up, the code it runs, and the Hugging Face artefacts 
 ```
 sparse_panel/          shared library, used by everything below
   data.py              UCI download, daily means; the blog's uniform thinning and the demo's label-based thinning
-  model.py             the joint two-target network (fit / predict)
+  model.py             the joint two-target network (fit / predict; opt-in bias correction and row weights)
+  intervals.py         confidence bands: bootstrap ensemble, calibration factor K, bands
   baselines.py         31-day truth, ±15-day mean with area fallback
   cv.py                the blog's look-ahead CV and best_config()       python -m sparse_panel.cv
   interp_cv.py         the blog's gap-filling CV                        python -m sparse_panel.interp_cv
@@ -28,6 +29,8 @@ model/                 model card and a runnable example (model.py is copied fro
 publish.toml           what `hf publish` uploads: any of dataset / space / model
 wait_for_space.py      CI: wait until the Space runs the uploaded app
 tests/                 checks that the blog's sparse data is reproduced exactly
+experiments/           side studies not in the post's pipeline (gbm/: boosting vs the network; intervals/:
+                       the bias correction and the band schemes behind the post's "Confidence bands" section)
 data/, outputs/        downloaded data and generated tables (not in git)
 ```
 

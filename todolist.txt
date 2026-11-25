@@ -6,7 +6,9 @@ Migration:
   ☐ Delete posts/beijing_air_quality from regression_room once every post has its own repo (keep regression_room until the last)
 
 Model:
-  ☐ Fix the low bias (−0.13 log): model hour-level log values directly, or estimate the correction from n
+  ☐ Fix the low bias (−0.13 log) in the blog post: cfg["jensen"] exists (experiments/intervals/bias.py: −0.106 → −0.002, level error 0.153 → 0.123); re-run the CV with it on, then the post, Space and model card
+  ☐ Paste the post's new "Confidence bands" section into the article (figures, dataset, Space and model card already published 2026-11-25)
+  ☐ Calibrate K without the full data (thin rich stations as the known answer), as the post suggests for real panels
   ☐ Add a shared citywide daily effect (same-day correlation across stations is 0.95), check gains on observed and unobserved days; re-run the blog post (simple same-day averages beat the network on dense days and the dropped series)
   ☐ Optionally widen the CV grid (roughness 1e6, 25/50 steps): current best is at the grid edge
 

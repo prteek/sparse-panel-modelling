@@ -77,6 +77,16 @@ cross-validation in the blog post:
 
 For a single-target model, pass `use=["PM2.5"]` (or the other target) to `fit`.
 
+Two options, both off by default:
+
+- **Bias correction** (`"jensen": True` in the config): the log of a mean of \( n \) readings sits about
+  \( b(1/n - 1/24) \) below the log of a full day's mean. With this on, the loss expects that shift and learns
+  \( b \) per target (its own learning rate, `b_lr`, default 0.05), so the level is that of full-day means.
+- **Row weights** (`fit(..., weights=...)`): one weight per row of `enc.wide(panel)` in the loss. Random Exp(1)
+  weights over several fits give a bootstrap ensemble, whose spread, scaled by a factor set where the answer is
+  known, gives confidence bands (the blog post's "Confidence bands" section; code in `sparse_panel/intervals.py` on
+  GitHub).
+
 ## Input format
 
 Long format, one row per location × date × target that has data:
@@ -107,8 +117,8 @@ level = predict(model, enc, enc.grid())   # every location x day, observed or no
 - **Smoothness is a choice.** Cross-validation that scores against noisy readings rewards following short
   episodes, so it tends to under-smooth; the blog post discusses this. Treat `rough` and `spacing` as decisions about
   how smooth the level should be.
-- **Log-scale bias.** The model is fitted to logs of means over few readings, so its level sits slightly below a
-  moving average of full data (Jensen's inequality).
+- **Log-scale bias.** The model is fitted to logs of means over few readings, so by default its level sits slightly
+  below a moving average of full data (Jensen's inequality). Turn on `jensen` to correct it.
 - **A GAM is a strong alternative.** In the blog post, a mixed-effects GAM with hand-set smoothness does as well or
   better.
 - **Memory.** Training is full batch and the penalty covers every location × day, so memory grows with panel size.

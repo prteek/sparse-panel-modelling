@@ -4,7 +4,7 @@ updated: 2026-10-27
 ---
 
 - **App is live** (Gradio): huggingface.co/spaces/prteek/sparse-panel-demo, cpu-basic; all 5 groups × 3 thinning levels × 2 pollutants checked locally, and the live Space checked through its API.
-- **Precompute**: 9 network fits in ~30 s; outputs 3.6 MB (`predictions.parquet` 3.1 MB).
+- **Precompute**: ~40 network fits (10-member ensemble per thinning level, plus single-target and one full-data fit) in ~1 min; `predictions.parquet` 5.4 MB. Since 2026-11-25 the networks use the bias correction and the joint one carries a 95% band, so the per-label errors below (from before) are out of date; the joint network's errors at λ = 1.2 are now regular 0.126, sparse 0.123, very sparse 0.147, long gap 0.120, dropped series 0.143.
 - **At the blog post's thinning (λ = 1.2)**, mean absolute log error vs the 31-day MA, joint / single-target / ±15-day mean: regular 0.152 / 0.145 / 0.162, sparse 0.182 / 0.179 / 0.243, very sparse 0.191 / 0.187 / 0.460, long gap 0.151 / 0.143 / 0.171, dropped series 0.173 / 0.190 / 0.148.
 - **Dropped series differs from the blog post**: the ±15-day mean (area fallback) beats the joint network (0.148 vs 0.173); in the blog post the joint model won (0.144 vs 0.156). Not yet investigated.
 - **Published**: code at github.com/prteek/sparse-panel-modelling, data at huggingface.co/datasets/prteek/sparse-panel-demo (both public).
