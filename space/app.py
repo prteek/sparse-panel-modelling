@@ -18,10 +18,9 @@ pio.templates.default = "ggplot2"
 
 HF_DATASET = "prteek/sparse-panel-demo"
 BLOG_URL = "https://huggingface.co/blog/prteek/sparse-panel-modelling"
-LAMBDA_NAMES = {0.5: "Sparse: ~0.5 hours a day", 1.2: "As in the blog post: ~1.2 hours a day", 3.0: "Rich: ~3 hours a day"}
 LABEL_NOTES = {
-    "regular": "Thinned at the global setting, with two 20–60 day gaps per pollutant.",
-    "sparse": "Thinned to 40% of the global setting's hours.",
+    "regular": "About 1.2 hours a day, with two 20–60 day gaps per pollutant.",
+    "sparse": "Thinned to 40% of the regular stations' hours.",
     "very sparse": "As regular, then only 15% of the observed days kept.",
     "long gap": "As regular, but the two gaps are 90–120 days long.",
     "dropped series": "One pollutant removed entirely; each panel shows the dropped one. "
@@ -56,11 +55,10 @@ def gap_spans(dates: pd.Series):
     return d.groupby(block).agg(["min", "max"]).itertuples(index=False)
 
 
-def figure(t: dict, lam: float, rows: pd.DataFrame) -> go.Figure:
+def figure(t: dict, rows: pd.DataFrame) -> go.Figure:
     titles = [f"{r.station} · {r.pollutant} ({r.area})" for r in rows.itertuples()]
     fig = make_subplots(rows=len(rows), cols=1, shared_xaxes=True, subplot_titles=titles, vertical_spacing=0.06)
-    readings = t["readings"][t["readings"]["lam"] == lam]
-    preds = t["predictions"][t["predictions"]["lam"] == lam]
+    readings, preds = t["readings"], t["predictions"]
     for i, r in enumerate(rows.itertuples(), 1):
         sel = lambda d: d[(d["station"] == r.station) & (d["pollutant"] == r.pollutant)]
         first = i == 1
@@ -96,20 +94,10 @@ def error_table(m: pd.DataFrame) -> pd.DataFrame:
     return tab.reset_index()
 
 
-def trend_figure(m: pd.DataFrame) -> go.Figure:
-    trend = m[m["day_type"] == "all"].pivot_table(index="lam", columns="estimator", values="error")[list(STYLE)]
-    fig = go.Figure([go.Scatter(x=trend.index, y=trend[c], mode="lines+markers", name=c,
-                                line={k: v for k, v in STYLE[c].items() if k != "width"}) for c in trend])
-    fig.update_layout(height=300, margin=dict(l=10, r=10, t=10, b=10), xaxis_title="mean hours kept per day",
-                      yaxis_title="error", legend=dict(orientation="h", y=-0.3))
-    return fig
-
-
 T = load()
-LAMBDAS = T["meta"]["lambdas"]
 
 
-def view(lam: float, label: str, pollutant: str):
+def view(label: str, pollutant: str):
     group = T["labels"][T["labels"]["label"] == label]
     if label == "dropped series":
         pollutant = "dropped"
@@ -118,42 +106,35 @@ def view(lam: float, label: str, pollutant: str):
         rows = group.assign(pollutant=pollutant)
     m = T["metrics"][(T["metrics"]["label"] == label) & (T["metrics"]["pollutant"] == pollutant)]
     note = f"### {label.capitalize()} stations\n{LABEL_NOTES[label]} Shaded: gap blocks."
-    return (note, figure(T, lam, rows), error_table(m[m["lam"] == lam]), trend_figure(m),
-            gr.update(visible=label != "dropped series"))
+    return note, figure(T, rows), error_table(m), gr.update(visible=label != "dropped series")
 
 
 with gr.Blocks(title="Sparse panel demo") as demo:
     gr.Markdown(
         "# Smooth levels from sparse, gappy data\n"
-        "Hourly PM2.5 and PM10 from 12 Beijing monitoring stations are thinned to a few readings a day, with gaps, "
-        "and three estimators try to recover the slow underlying level: a **joint network** that models both "
+        "Hourly PM2.5 and PM10 from 12 Beijing monitoring stations are thinned to about 1.2 hourly readings a day, as in the "
+        "blog post, with gaps; each station group below is degraded further in its own way. "
+        "Three estimators try to recover the slow underlying level: a **joint network** that models both "
         "pollutants together, the same network fitted to **one pollutant at a time**, and a **±15-day mean** of the "
         f"readings. The truth is the 31-day moving average of the full data. Method and discussion: [blog post]({BLOG_URL})."
     )
     with gr.Row(equal_height=True):
-        lam = gr.Radio([(LAMBDA_NAMES.get(l, str(l)), l) for l in LAMBDAS], value=1.2, scale=3,
-                       label="Readings kept (Poisson mean hours per station-day)")
-        label = gr.Dropdown(list(LABEL_NOTES), value="regular", label="Station group", scale=1)
-        pollutant = gr.Radio(["PM2.5", "PM10"], value="PM2.5", label="Pollutant", scale=1)
+        label = gr.Dropdown(list(LABEL_NOTES), value="regular", label="Station group")
+        pollutant = gr.Radio(["PM2.5", "PM10"], value="PM2.5", label="Pollutant")
     note = gr.Markdown()
     plot = gr.Plot(show_label=False)
-    with gr.Row():
-        with gr.Column(scale=3):
-            gr.Markdown("**Error against the 31-day MA** (mean absolute log error; 0.15 ≈ 15%)")
-            table = gr.Dataframe(interactive=False, show_label=False)
-            gr.Markdown("observed: days with a reading · unobserved: no reading, outside the gaps · "
-                        "gap: inside a gap block")
-        with gr.Column(scale=2):
-            gr.Markdown("**All days, by thinning level**")
-            trend = gr.Plot(show_label=False)
+    gr.Markdown("**Error against the 31-day MA** (mean absolute log error; 0.15 ≈ 15%)")
+    table = gr.Dataframe(interactive=False, show_label=False)
+    gr.Markdown("observed: days with a reading · unobserved: no reading, outside the gaps · "
+                "gap: inside a gap block")
     gr.Markdown("Data: Beijing Multi-Site Air Quality, UCI Machine Learning Repository (CC BY 4.0). "
                 "Labels are assigned once with a fixed seed: each degraded group has one urban and one suburban "
                 "station.")
 
-    outputs = [note, plot, table, trend, pollutant]
-    for control in (lam, label, pollutant):
-        control.change(view, [lam, label, pollutant], outputs)
-    demo.load(view, [lam, label, pollutant], outputs)
+    outputs = [note, plot, table, pollutant]
+    for control in (label, pollutant):
+        control.change(view, [label, pollutant], outputs)
+    demo.load(view, [label, pollutant], outputs)
 
 if __name__ == "__main__":
     demo.launch()

@@ -41,21 +41,20 @@ Both networks correct the low bias of logging a mean of few hours (the post's "C
 
 The benchmark ("truth") is the centred 31-day moving average of the full daily means, on the log scale.
 
-The joint network's **band** is for its own level, not for the 31-day MA: it shows how far the curve fitted to the sparse readings may be from the curve the same network draws through the full data (`full_fit`). Its width factor K is set per `lam` so that 95% of the regular stations' days are inside; the other labels check it.
+The joint network's **band** is for its own level, not for the 31-day MA: it shows how far the curve fitted to the sparse readings may be from the curve the same network draws through the full data (`full_fit`). Its width factor K is set so that 95% of the regular stations' days are inside; the other labels check it. The Space doesn't show the band.
 
 ## Scenarios
 
-One global setting, `lam`: the Poisson mean number of hourly readings kept per station-day and pollutant (0.5, 1.2, 3.0). Each station also has a fixed **label** that degrades it relative to `lam`:
+Hours are kept at the blog post's rate: a Poisson(1.2) number of hourly readings per station-day and pollutant. Each station also has a fixed **label** that degrades it further:
 
 | label | stations | treatment |
 |---|---|---|
-| regular | 4 | Poisson(`lam`) hours, two 20–60 day gaps per pollutant |
-| sparse | 2 | Poisson(0.4 × `lam`) hours, same gaps |
+| regular | 4 | Poisson(1.2) hours, two 20–60 day gaps per pollutant |
+| sparse | 2 | Poisson(0.4 × 1.2) hours, same gaps |
 | very sparse | 2 | as regular, then 15% of observed days kept |
 | long gap | 2 | as regular, but the gaps are 90–120 days |
 | dropped series | 2 | one pollutant removed entirely (`dropped` column) |
 
-Random draws are fixed per cell across scenarios, so a higher `lam` keeps a superset of a lower one's hours and gaps sit in the same place.
 
 ## Files
 
@@ -63,16 +62,16 @@ Random draws are fixed per cell across scenarios, so a higher `lam` keeps a supe
 |---|---|---|
 | `labels.parquet` | 12 | station, label, area, dropped |
 | `truth.parquet` | 35,064 | station, pollutant, date, value (31-day MA, µg/m³) |
-| `readings.parquet` | 46,927 | station, date, pollutant, value (daily mean of kept hours), n (hours kept), lam |
-| `gaps.parquet` | 2,454 | station, pollutant, date (days inside a gap block; same for every `lam`) |
-| `predictions.parquet` | 315,576 | station, date, pollutant, pred, lower, upper, lam, estimator (`lower`, `upper`: the joint network's 95% band; empty for the others) |
-| `metrics.parquet` | 315 | lam, label, pollutant, estimator, day_type, days, error, bias |
+| `readings.parquet` | 15,750 | station, date, pollutant, value (daily mean of kept hours), n (hours kept) |
+| `gaps.parquet` | 2,454 | station, pollutant, date (days inside a gap block) |
+| `predictions.parquet` | 105,192 | station, date, pollutant, pred, lower, upper, estimator (`lower`, `upper`: the joint network's 95% band; empty for the others) |
+| `metrics.parquet` | 105 | label, pollutant, estimator, day_type, days, error, bias |
 | `full_fit.parquet` | 35,064 | station, date, pollutant, value (the joint network fitted on the full data: the band's known answer) |
-| `bands.parquet` | 105 | lam, label, pollutant, day_type, days, coverage (share of days `full_fit` is inside the band), half_width (median, log units) |
+| `bands.parquet` | 35 | label, pollutant, day_type, days, coverage (share of days `full_fit` is inside the band), half_width (median, log units) |
 
-`error` is the mean absolute log error against the 31-day MA (0.15 ≈ 15%), `bias` the mean log error. `day_type` is `all`, `observed` (a reading that day), `unobserved` (no reading, outside the gaps) or `gap`. For the `dropped series` label, `pollutant` is `dropped` and only the dropped series is scored. `meta.json` records the network settings (from look-ahead CV in the blog post: curvature penalty 1e5, 30-day bump spacing, 100 steps, bias correction on) and the band's K per `lam`.
+`error` is the mean absolute log error against the 31-day MA (0.15 ≈ 15%), `bias` the mean log error. `day_type` is `all`, `observed` (a reading that day), `unobserved` (no reading, outside the gaps) or `gap`. For the `dropped series` label, `pollutant` is `dropped` and only the dropped series is scored. `meta.json` records the network settings (from look-ahead CV in the blog post: curvature penalty 1e5, 30-day bump spacing, 100 steps, bias correction on) and the band's K.
 
-Reproduce with `uv run python dataset/precompute.py` in the GitHub repo (~1 min on a laptop CPU).
+Reproduce with `uv run python dataset/precompute.py` in the GitHub repo (~20 s on a laptop CPU).
 
 ## Source and license
 

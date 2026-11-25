@@ -42,7 +42,7 @@ uv sync                                                    # library + app + blo
 QUARTO_PYTHON=.venv/bin/python quarto render blog/index.qmd # blog markdown + assets/ figures (~1 min; downloads data on first run)
 uv run python -m sparse_panel.cv                           # re-run the blog's CV (slow; rewrites results/)
 
-uv run python dataset/precompute.py                        # demo tables in outputs/ (~30 s)
+uv run python dataset/precompute.py                        # demo tables in outputs/ (~20 s)
 uv run python space/app.py                                 # app on http://127.0.0.1:7860
 uv run hf publish -m "message" space                       # publish (targets: dataset, space, model; default all)
 

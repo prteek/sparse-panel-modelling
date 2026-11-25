@@ -705,7 +705,7 @@ K = calibrate_k(log_error, log_sd)  # on held-out series: ensemble mean - known 
 level = bands(ens, K)               # pred, lower, upper
 ```
 
-`example.py` in the [model repo](https://huggingface.co/prteek/sparse-panel-demo) runs this end to end on a small synthetic panel. Or open the [Space](https://huggingface.co/spaces/prteek/sparse-panel-demo), choose how many readings to keep and which stations to look at, and compare the joint network, single-target networks and the ±15-day mean against the true level.
+`example.py` in the [model repo](https://huggingface.co/prteek/sparse-panel-demo) runs this end to end on a small synthetic panel. Or open the [Space](https://huggingface.co/spaces/prteek/sparse-panel-demo), pick a group of stations, each degraded in its own way, and compare the joint network, single-target networks and the ±15-day mean against the true level.
 
 ## References
 
