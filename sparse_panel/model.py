@@ -82,6 +82,9 @@ class Encoding:
 class TimeBasis(nn.Module):
     def __init__(self, n_days: int, spacing: int):
         super().__init__()
+        # Why pad past both ends: with extra centres beyond the edges, the first and last days are covered
+        # from both sides like any other day. Without them, the series would be poorly supported at the edges
+        # of the grid.
         self.register_buffer("centres", torch.arange(-spacing, n_days + 2 * spacing, spacing, dtype=torch.float32))
         self.width = float(spacing)
 
