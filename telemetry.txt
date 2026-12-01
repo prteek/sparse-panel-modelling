@@ -1,8 +1,16 @@
-Title: sparse-panel-modelling telemetry
-Updated: 2026-12-01
+PROJECT: sparse-panel-modelling
 
 2026-12-01:
-  Change: project docs moved to overview.txt + telemetry.txt + todolist.txt
+  DECISION: abandon the GBM
+    Hypothesis tested: irregularities in the data could suit a tree structure better than the network's
+    smooth time bumps. Evidence: with roughness tuned against the true level, the GBM beats the joint
+    network on station-days with data (0.152 -> 0.141) but loses on long gaps (0.149 vs single-target
+    0.144), the very sparse station (0.153 vs 0.141) and the dropped series (0.158 vs joint 0.144); tuned
+    by the look-ahead CV it loses everywhere (gap blocks 0.144 -> 0.187 PM10). Reason beyond these
+    results not recorded. Supersedes the 2026-11-20 GBM experiments (was: decision not
+    recorded, GBM kept as an untracked side study).
+
+  CHANGE: project docs moved to overview.txt + telemetry.txt + todolist.txt
     The old summary.md and decisions.md were rebuilt into this log from all 23 commits in the repo
     (10 touched decisions.md, 9 touched summary.md) plus the paper's original notes. The same day they went
     through an intermediate Markdown layout (README sections + telemetry.md), now converted to plain text.
@@ -10,26 +18,26 @@ Updated: 2026-12-01
     publish workflows (Space, model, dataset card) have passed since 2026-10-27.
 
 2026-11-26:
-  Change: why the time basis is padded
+  CHANGE: why the time basis is padded
     The network's time basis places bump centres one spacing beyond both ends of the day grid, so the first
     and last days are covered from both sides like any other day. Without the padding the series is poorly
     supported at the edges. No behaviour change; the reasoning is now a comment in the model code.
 
 2026-11-25:
-  Finding: the log of a few-hour mean sits below the log of the day's mean
+  FINDING: the log of a few-hour mean sits below the log of the day's mean
     On the full hourly data, with random hours, the gap is -0.17 at 1 hour, -0.08 at 2, -0.05 at 3, -0.02
     at 6. It follows
         gap(n) = -b * (1/n - 1/24),   b about 0.17-0.19 for both pollutants
     Tying b to the model's sigma^2/2 overshoots (+0.13 to +0.20), because sigma also carries between-day
     noise. (migrated from decisions.md)
 
-  Experiment: Jensen correction in the NLL
+  EXPERIMENT: Jensen correction in the NLL
     Hypothesis:     the -0.11 log bias comes from logging few-hour means, so an n-hour reading should be
                     expected at mu - b * (1/n - 1/24)
     Setup:          opt-in config flag; b learned per pollutant on its own learning rate 0.05 (the default
                     5e-3 leaves b at 0.08 after 100 steps). Joint network, post settings (roughness 1e5,
                     spacing 30, 100 steps), post scenario data. Baseline: the uncorrected fit.
-    Result:         learned b = 0.178 for both pollutants
+    RESULT:         learned b = 0.178 for both pollutants
 
                     Group                 Error            Bias
                     -------------------   --------------   ----------------
@@ -38,23 +46,25 @@ Updated: 2026-12-01
                     very sparse station   0.152 -> 0.127   -0.100 -> +0.002
                     dropped series        0.144 -> 0.138   -0.066 -> +0.043
 
-    Decision:       CONTINUE, opt-in. Off by default, so the post's earlier results, the Space and the
+    VERDICT:        WIN (level error 0.153 -> 0.123, bias -0.106 -> -0.002)
+    DECISION:       CONTINUE - opt-in. Off by default, so the post's earlier results, the Space and the
                     model card are unchanged (the default fit was checked identical to before). The demo
                     and the post's bands section use it.
-    Next:           re-run the post's look-ahead CV with the correction on, then the post, Space and model
+    NEXT:           re-run the post's look-ahead CV with the correction on, then the post, Space and model
                     card. (migrated from decisions.md)
 
-  Decision: the level is the model's smoother, not the 31-day MA
+  DECISION: the level is the model's smoother, not the 31-day MA
     Even fitted on the full data, the network (roughness 1e5) is 0.11 log from the 31-day MA. That gap is
     a difference of definition, and more data doesn't remove it. Bands are for the smoother, and their known
     answer is the same network fitted on the full data. (migrated from decisions.md)
 
-  Experiment: confidence bands from a row-weighted bootstrap ensemble
+  EXPERIMENT: confidence bands from a row-weighted bootstrap ensemble
+    Hypothesis:     not recorded
     Setup:          10 fits from scratch, Jensen correction on, Exp(1) NLL weights per station-day (the same
                     scheme as the Bricklane price model's intervals). Band = mean_log +- z * K * sd_log, with
                     K = 95th percentile of |log error| / (z * sd_log), set on six stations and checked on
                     the other six.
-    Result:         K = 1.22. 95% coverage 0.95-0.97 on regular groups, 1.00 on long gaps and the very
+    RESULT:         K = 1.22. 95% coverage 0.95-0.97 on regular groups, 1.00 on long gaps and the very
                     sparse station, 0.99 on the dropped series. Half-widths +-0.13 on observed days, up to
                     +-0.19 at the very sparse station and the dropped series.
     Interpretation: per-day or per-week weights shared by all stations spread the ensemble evenly (sd about
@@ -63,9 +73,12 @@ Updated: 2026-12-01
                     the 31-day MA needed a floor c = 0.12 for the definition gap, and that floor is the only
                     reason it favoured per-day weights. The 80% band at the same K over-covers (0.87):
                     errors have heavier tails than a Gaussian.
-    Decision:       CONTINUE. Shipped in the post, the dataset and the library. (migrated from decisions.md)
+    VERDICT:        WIN - meets 0.95 +- 0.02 on regular groups; over-covers (0.99-1.00) on long gaps,
+                    the very sparse station and the dropped series
+    DECISION:       CONTINUE - shipped in the post, the dataset and the library.
+    NEXT:           not recorded (migrated from decisions.md)
 
-  Change: confidence bands in the post, the dataset and the demo's precompute
+  CHANGE: confidence bands in the post, the dataset and the demo's precompute
     The post gains a "Confidence bands" section: bias fix, bootstrap ensemble, K = 1.22 against the
     full-data fit, checked on six held-out stations. That section uses the corrected model; the post's
     earlier results keep the original one.
@@ -79,7 +92,7 @@ Updated: 2026-12-01
     The publish config lists the dataset's tables by name, because outputs/ also holds experiment caches.
     (migrated from decisions.md)
 
-  Decision: one thinning level in the demo
+  DECISION: one thinning level in the demo
     The "readings kept" control and its error-by-lambda plot are gone; the demo uses the post's
     lambda = 1.2 only. The station groups already show thinning in several forms, and one scenario
     simplifies the app, the tables (no lam column) and the precompute (about 13 fits, about 20 s). The
@@ -87,7 +100,7 @@ Updated: 2026-12-01
     Supersedes 2026-10-26 "Thinning is the only operational setting" (was: global Poisson mean hours per
     station-day, lambda in {0.5, 1.2, 3}, chosen by the viewer). (migrated from decisions.md)
 
-  Finding: demo errors at lambda = 1.2 with the bias-corrected networks
+  FINDING: demo errors at lambda = 1.2 with the bias-corrected networks
 
     Group            Joint, before -> after
     --------------   ----------------------
@@ -101,21 +114,22 @@ Updated: 2026-12-01
     2026-10-26 and doesn't depend on the network. That gap was why the "dropped series" backlog item was
     opened; the +-15-day mean was not re-scored on 2026-11-25. (migrated from summary.md)
 
-  Change: app layout
+  CHANGE: app layout
     Controls and the error table sit in a left column with the plots on the right; the error table is a
     compact table with day types as rows. Supersedes 2026-10-28 (was: controls in a row above the plot).
 
 2026-11-20:
-  NOTE: the three GBM experiments below live in the untracked experiments/gbm/ folder and were never
-  logged at the time; hypotheses and decisions were not recorded.
+  NOTE: the three GBM experiments below live in the untracked experiments/gbm/ folder and were not
+  logged at the time; their hypothesis and decision were added on 2026-12-01.
 
-  Experiment: GBM with the network's loss, tuned by the same look-ahead CV
-    Hypothesis:     not recorded. The setup is gradient boosting as an alternative estimator.
+  EXPERIMENT: GBM with the network's loss, tuned by the same look-ahead CV
+    Hypothesis:     irregularities in the data could suit a tree structure better than the network's smooth
+                    time bumps
     Setup:          XGBoost multi-output trees fitted to the gradient of the network's loss (Gaussian NLL
                     of an n-hour daily mean, variance sigma^2/n + tau^2, plus the roughness penalty), with
                     area trees and shrunk station trees for the area > station hierarchy. Tuned on
                     2026-11-19 with the post's 12-fold look-ahead CV: rough 100, depth 5, 100 rounds.
-    Result:
+    RESULT:
 
                     Measure                       Network   GBM
                     ---------------------------   -------   -----
@@ -124,13 +138,18 @@ Updated: 2026-12-01
                     final fit, gap blocks PM2.5     0.161   0.208
                     post scenarios, all groups    0.14-0.16 0.18-0.22
 
-    Decision:       not recorded; not merged into the post or the pipeline. (from untracked results)
+    VERDICT:        LOSS (gap blocks vs the network: PM10 0.144 -> 0.187, PM2.5 0.161 -> 0.208)
+    DECISION:       ABANDON - decided 2026-12-01; not merged into the post or the pipeline.
+    NEXT:           not recorded; the following experiment tuned the GBM's roughness against the true
+                    level instead. (from untracked results)
 
-  Experiment: GBM roughness tuned against the true level on the cleanest stations
+  EXPERIMENT: GBM roughness tuned against the true level on the cleanest stations
+    Hypothesis:     irregularities in the data could suit a tree structure better than the network's smooth
+                    time bumps, given a roughness that suits the level
     Setup:          four calibration stations with the least noise around their 31-day MA (Gucheng,
                     Tiantan, Guanyuan, Wanliu); eight held out. Training data is always the post's sparse
                     data for all 12 stations. Baseline: the CV-chosen GBM (held-out error 0.1925).
-    Result:         picks rough 10, depth 3, 500 rounds. Held-out error 0.1925 -> 0.1466; the oracle (best
+    RESULT:         picks rough 10, depth 3, 500 rounds. Held-out error 0.1925 -> 0.1466; the oracle (best
                     on held-out) gets 0.1461. Still best when the calibration stations train on their dense
                     data (0.1493).
 
@@ -147,35 +166,41 @@ Updated: 2026-12-01
                     against the level on a few good stations, the GBM beats the network wherever a
                     station has its own data, but not on long gaps, the very sparse station or the
                     dropped series.
-    Decision:       not recorded. (from untracked results)
+    VERDICT:        WIN - against the CV-chosen GBM (0.1925 -> 0.1466); against the network only on
+                    station-days with data (0.152 -> 0.141)
+    DECISION:       ABANDON - decided 2026-12-01
+    NEXT:           not recorded (from untracked results)
 
-  Experiment: GBM roughness set by hand to match a 30-day MA
+  EXPERIMENT: GBM roughness set by hand to match a 30-day MA
+    Hypothesis:     irregularities in the data could suit a tree structure better than the network's smooth
+                    time bumps, with roughness set by hand
     Setup:          a second-difference penalty on a fully observed series smooths like a 30-day MA at
                     lambda = 4014 (same noise-variance reduction, 1/30), which converts to the GBM's
                     rough = lambda / (2 v) = 2247 with v = 0.89 the typical variance of an observed daily
                     mean. Checked against an exact Whittaker smoother (no boosting, no pooling).
                     Baseline: the tuned GBM (rough 10), held-out error 0.1466.
-    Result:         GBM at rough 2247 (1000 rounds) 0.2228; Whittaker at lambda 4014 0.2036. Rough 10 is
+    RESULT:         GBM at rough 2247 (1000 rounds) 0.2228; Whittaker at lambda 4014 0.2036. Rough 10 is
                     equivalent to lambda = 18, a half-gain period of 13 days, far rougher than a 30-day MA.
-    Decision:       ABANDON by inference (the tuned setting is far better); not recorded explicitly.
-                    (from untracked results)
+    VERDICT:        LOSS (held-out error 0.1466 -> 0.2228)
+    DECISION:       ABANDON - decided 2026-12-01, with the whole GBM line
+    NEXT:           not recorded (from untracked results)
 
 2026-11-02:
-  Change: the blog's figures are hosted on the Hub
+  CHANGE: the blog's figures are hosted on the Hub
     Figures are no longer uploaded by hand in the article editor. They were first pushed to the dataset
     repo, with a front-matter assets URL and the markdown filter rewriting figure links; the Space publish
     failed on that commit, and the next run passed. The same day they moved to a folder per post in the
     public prteek/assets bucket.
 
-  Change: publishing via the hf-publish extension
+  CHANGE: publishing via the hf-publish extension
     A publish.toml listing what to upload for dataset, space and model replaces the publish.sh script, and
     the three CI workflows call hf publish.
 
 2026-10-28:
-  Change: Space controls moved from the sidebar into a row above the plot
+  CHANGE: Space controls moved from the sidebar into a row above the plot
 
 2026-10-27:
-  Change: the blog post replaces the paper; flat layout
+  CHANGE: the blog post replaces the paper; flat layout
     The write-up is a Hugging Face community article rendered from blog/index.qmd to markdown. The
     alphaXiv paper and its PDF build are removed and every link points to the blog. The post's notes moved
     into the root project docs, and its data code is named for it (BLOG_LAMBDA, prepare_blog_data, the
@@ -184,12 +209,12 @@ Updated: 2026-12-01
     Supersedes 2026-10-26 "write-up first published as an alphaXiv paper" (was: write-up in paper/, a
     Quarto PDF for alphaXiv, links pointing to it). (migrated from decisions.md)
 
-  Finding: the model card keeps its own copy of model.py
+  FINDING: the model card keeps its own copy of model.py
     A link from the model card's model.py to its source in this repo was added and reverted the same day;
     reason not recorded. The card ships a copy of the library's model.py.
 
 2026-10-26:
-  Decision: demo design
+  DECISION: demo design
     Precompute, don't fit live: the app only reads tables, so it is instant and reproducible on a free CPU
     Space. One network fit takes about 3 s; all 9 fits took about 30 s.
     Thinning is the only operational setting: a global Poisson mean of hours per station-day,
@@ -209,13 +234,13 @@ Updated: 2026-12-01
     Predictions published as a separate HF dataset (prteek/sparse-panel-demo, CC BY 4.0, derived from the
     UCI data). (migrated from decisions.md)
 
-  Decision: Gradio on an HF Space
+  DECISION: Gradio on an HF Space
     HF no longer offers a Streamlit SDK (only gradio, docker, static), and a Docker Space needs PRO, so the
     app runs on Gradio natively without a Dockerfile.
     Supersedes 2026-10-26 "Streamlit" (was: Streamlit chosen over Gradio, then a Docker Space image built
     and tested locally). (migrated from decisions.md)
 
-  Finding: demo errors at lambda = 1.2
+  FINDING: demo errors at lambda = 1.2
 
     Group            Joint   Single   +-15-day
     --------------   -----   ------   --------
@@ -228,24 +253,24 @@ Updated: 2026-12-01
     On the dropped series the +-15-day mean beats the joint network (0.148 vs 0.173), while in the post the
     joint network won (0.144 vs 0.156). Not investigated. (migrated from summary.md)
 
-  Decision: model repo without weights
+  DECISION: model repo without weights
     The HF model repo holds the code, the training recipe and a runnable example, but no weights, because a
     fitted network is tied to one panel's stations and dates.
 
-  Decision: dataset tables are published by hand
+  DECISION: dataset tables are published by hand
     CI publishes the Space (waiting until it runs the new commit, restarting it once if needed), the model
     (after running the card's example) and the dataset card. The tables are published by hand, so the
     predictions are exactly the ones fitted and checked locally.
 
-  Change: write-up first published as an alphaXiv paper
+  CHANGE: write-up first published as an alphaXiv paper
     The write-up moved into paper/ (prose verbatim) with a Quarto PDF build for alphaXiv; the Space, cards
     and README linked the paper, and the Hugging Face files sat under huggingface/. The re-rendered PDF
     matched the published paper word for word and number for number.
 
-  Change: app look
+  CHANGE: app look
     Plotly's ggplot2 theme for the charts; the error table shows day counts as a row so the columns fit.
 
-  Change: write-up moved in, one shared library
+  CHANGE: write-up moved in, one shared library
     regression_room is being split into one repo per post. The Beijing write-up and its scripts import
     sparse_panel, the same package the Space, dataset build and model card use (the post's prep, cv,
     interp_cv and evaluate scripts became library modules).
@@ -258,14 +283,14 @@ Updated: 2026-12-01
     keeps an n = 1 column for CV weighting; the precompute drops it (tables verified identical).
     (migrated from decisions.md)
 
-  Change: published
+  CHANGE: published
     GitHub repo (renamed sparse-panel-demo -> sparse-panel-modelling; the HF repos keep sparse-panel-demo),
     HF dataset, HF model repo, and the Gradio Space on cpu-basic, checked through its API. CI workflows
     publish the Space, model and dataset card on pushes to main using the HF_TOKEN secret.
     (migrated from summary.md)
 
 2026-10-09:
-  Decision: tune by sequential 15-day look-ahead CV
+  DECISION: tune by sequential 15-day look-ahead CV
     12 expanding folds, cutoffs every 30 days from 2016-03-20 to 2017-02-13, each validated on the sparse
     readings of the next 15 days with every station hidden. Splits must be sequential, never random.
     Chosen: roughness 1e5, 30-day spacing, 100 steps: the edge of the grid (strongest smoothing, fewest
@@ -275,22 +300,25 @@ Updated: 2026-12-01
     CV picking roughness 100, 15-day spacing, 300 steps; the gap-filling code is kept but unused).
     (migrated from decisions.md)
 
-  Finding: look-ahead CV ranks settings like the truth does
+  FINDING: look-ahead CV ranks settings like the truth does
     Rank correlation 0.996 between the sparse-reading score and the error vs the true level (chosen 0.251,
     best 0.250). The old random-block CV was close to blind: 0.725-0.769 across settings.
     (migrated from decisions.md)
 
-  Experiment: station hold-out look-ahead CV
+  EXPERIMENT: station hold-out look-ahead CV
+    Hypothesis:     not recorded
     Setup:          hide one station per area for 15 days with its neighbours observed; 24 folds. Baseline:
                     every-station-hidden CV (roughness 1e5, level error 0.17).
-    Result:         picks no penalty (roughness 0, 15-day spacing, 750 steps; sparse score 0.743 vs 0.812
+    RESULT:         picks no penalty (roughness 0, 15-day spacing, 750 steps; sparse score 0.743 vs 0.812
                     for roughness 1e5). Closer to the full daily means but far from the level: 31-day MA
                     error 0.34 vs 0.17.
     Interpretation: it rewards tracking shared 2-3 week episodes. Hiding every station rewards only what
                     persists 15 days ahead, which is what a prevailing level means.
-    Decision:       ABANDON; code deleted. (migrated from decisions.md)
+    VERDICT:        LOSS (level error 0.17 -> 0.34)
+    DECISION:       ABANDON - code deleted; every-station-hidden CV kept.
+    NEXT:           not recorded (migrated from decisions.md)
 
-  Decision: post written around single-target >= joint
+  DECISION: post written around single-target >= joint
 
     Setting                  Joint   Single   +-15-day
     ----------------------   -----   ------   --------
@@ -307,7 +335,7 @@ Updated: 2026-12-01
     (migrated from decisions.md, summary.md)
 
 2026-10-08:
-  Decision: data setup
+  DECISION: data setup
     Daily station level: hourly data is 98% complete. Daily means keep realistic noise (daily log PM2.5 sd
     0.90 vs 0.32 monthly), while weekly or monthly would hide all missingness.
     Deliberate thinning: Poisson(1.2) hours per station-day and pollutant, independently, plus 2 gaps of
@@ -318,7 +346,7 @@ Updated: 2026-12-01
     True level: centred 31-day mean of log full-data daily means. The +-15-day baseline uses the same window
     shape, which favours it on densely observed days. (migrated from decisions.md)
 
-  Decision: method
+  DECISION: method
     Same principles as the price prototype: two heads (log PM2.5, log PM10), masked missing target,
     Gaussian NLL with variance sigma^2/n + tau^2 (n = hours), smooth time bumps, a roughness penalty on
     every station's full series, small station offsets. Area embeddings start small (std 0.1) so they are
@@ -326,14 +354,18 @@ Updated: 2026-12-01
     Metric: mean absolute log error, hour-weighted on readings; MAPE is unstable for values from 2 to 999.
     (migrated from decisions.md)
 
-  Experiment: first tuning and evaluation
-    Result:         3-month-ahead time-series CV (5 folds): best 0.906 vs trailing mean 0.929, dominated by
+  EXPERIMENT: first tuning and evaluation
+    Hypothesis:     not recorded
+    Setup:          joint network on the post's thinned data (detail not recorded)
+    RESULT:         3-month-ahead time-series CV (5 folds): best 0.906 vs trailing mean 0.929, dominated by
                     weather. Gap-filling CV (12 settings x 3 splits): best roughness 100, 15-day spacing,
                     300 steps; 0.188 vs the true level. Final evaluation, gap blocks PM10 / PM2.5: joint
                     0.166 / 0.168, single-target 0.209 / 0.193, +-15-day mean 0.384 / 0.401.
-    Decision:       MODIFY: both CVs were replaced on 2026-10-09. (migrated from the todolist archive)
+    VERDICT:        INCONCLUSIVE - the 3-month CV barely beat the trailing mean (0.906 vs 0.929)
+    DECISION:       MODIFY - both CVs were replaced.
+    NEXT:           sequential 15-day look-ahead CV, run 2026-10-09 (migrated from the todolist archive)
 
-  Finding: downward bias from logging few-hour means
+  FINDING: downward bias from logging few-hour means
     The joint network sits -0.13 log below the true level for both pollutants (-0.11 with the 2026-10-09
     settings). The textbook lognormal shift (+sigma^2/2) overshoots to +0.14. Options noted: model hour-level
     log values directly, or estimate the correction from n; the second was built on 2026-11-25.

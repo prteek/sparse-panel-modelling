@@ -1,23 +1,23 @@
-Now:
-  ☐ Fix the low bias (−0.13 log) in the blog post: cfg["jensen"] exists (experiments/intervals/bias.py: −0.106 → −0.002, level error 0.153 → 0.123); re-run the CV with it on, then the post, Space and model card @model @perf @gain(−0.03 level error)
+NOW:
+  ☐ Fix the low bias (−0.13 log) in the blog post: cfg["jensen"] exists (experiments/intervals/bias.py: −0.106 → −0.002, level error 0.153 → 0.123); re-run the CV with it on, then the post, Space and model card @model @perf
+    Expected gain: −0.03 level error
 
-Experiments:
-  ☐ Decide on the GBM experiments (experiments/gbm): GBM with roughness tuned on the 31-day MA of 4 clean stations beats the network on days with data (0.141 vs 0.152) but loses on long gaps, very sparse and dropped series; try the same supervised tuning for the network's roughness @model @dev @gain(−0.01 level error)
+HYPOTHESES:
+  ☐ Try the same supervised tuning for the network's roughness (tuned on the 31-day MA of 4 clean stations instead of the look-ahead CV) @model @dev
   ☐ Add a shared citywide daily effect (same-day correlation across stations is 0.95), check gains on observed and unobserved days; re-run the blog post (simple same-day averages beat the network on dense days and the dropped series) @model @dev
   ☐ Calibrate K without the full data (thin rich stations as the known answer), as the post suggests for real panels @eval @dev
-
-Marginal gains:
   ☐ Optionally widen the CV grid (roughness 1e6, 25/50 steps): current best is at the grid edge @model @perf
+
+BACKLOG:
   ☐ Investigate why the joint network loses to the ±15-day mean on dropped series (0.173 vs 0.148 at λ = 1.2) when it won in the blog post @eval @perf
     ☐ Re-score the ±15-day mean on the dropped series with the 2026-11-25 precompute: the bias-corrected joint network now scores 0.143, which may already close this @eval
-
-Backlog:
   ☐ Commit experiments/ (gbm/, intervals/): committed docs and the post cite intervals/bias.py and intervals.py, but the folder is untracked @infra @perf
   ☐ Add the GAM as a fourth estimator: rebuild the mgcv scripts (area curves + station factor-smooth deviations, hand-picked k/4) and add them to precompute.py (needs R offline only) @model @dev
   ☐ Reshuffle labels: precompute a few label seeds and add a control to switch between them @comms @perf
   ☐ Delete posts/beijing_air_quality from regression_room once every post has its own repo (keep regression_room until the last) @infra @perf
 
 Archive:
+  ✔ Decide on the GBM experiments (experiments/gbm): GBM with roughness tuned on the 31-day MA of 4 clean stations beats the network on days with data (0.141 vs 0.152) but loses on long gaps, very sparse and dropped series; try the same supervised tuning for the network's roughness (ABANDON: tuned GBM 0.141 vs network 0.152 on days with data, but loses on long gaps 0.149 vs 0.144, very sparse 0.153 vs 0.141, dropped series 0.158 vs 0.144) @done(26-12-01)
   ✔ Convert project docs to plain text: overview.txt (from README sections) and telemetry.txt (from telemetry.md), references resolved inline (35 entries, 10 days) @done(26-12-01)
   ✔ Migrate summary.md / decisions.md into telemetry.md and README (Baseline, Current bottleneck) (history rebuilt from 10 + 9 commits) @done(26-12-01)
   ✔ Paste the post's new "Confidence bands" section into the article (figures, dataset, Space and model card already published 2026-11-25) (live on the article, checked 2026-12-01; paste date not recorded) @done(26-12-01)

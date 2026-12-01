@@ -1,26 +1,50 @@
-Title: sparse-panel-modelling
-Updated: 2026-12-01
+PROJECT: sparse-panel-modelling
 
-Why:
-  Panels of readings, such as prices, sensors or surveys, are often sparse and gappy. Some units are read on
-  few days, some have long gaps, and some lose a series entirely, yet people still need each unit's
-  prevailing level every day. This project uses hourly PM2.5 and PM10 from 12 Beijing monitoring stations
-  (UCI Beijing Multi-Site Air Quality, 2013-03 to 2017-02, CC BY 4.0), where the full data gives the true
-  answer. The data is deliberately thinned, and the project shows how one network with pooling and a
-  roughness penalty recovers the level from it, and where simple baselines do as well. The audience is
-  readers of the Hugging Face blog post "Smooth Levels from Sparse, Gappy Panels" and anyone reusing the
-  method, for example for the price model.
+MISSION:
+  Recover each unit's prevailing daily level from sparse, gappy panels, proven on 12 Beijing air-quality
+  stations (hourly PM2.5 and PM10, 2013-03 to 2017-02) where the full data gives the true answer. For
+  readers of the blog post "Smooth Levels from Sparse, Gappy Panels" and anyone reusing the method, such
+  as the price model.
 
-Objectives:
-  1. Accurate level from sparse data: lower level error than the +-15-day mean in every station group,
-     including gaps, very sparse stations and a dropped series. Done when the post's numbers show it.
-     Target: TBD.
-  2. Honest uncertainty: 95% bands whose coverage is 0.95 +- 0.02 on held-out stations, calibrated without
-     the full data.
-  3. Reproducible and public: the post, the live demo (Gradio Space), the predictions dataset and the model
-     code all come from the one sparse_panel library, and the tests and CI keep them in step.
+OBJECTIVES:
+  1. Accuracy:      level error below the +-15-day mean in every station group, including gaps, very
+                    sparse stations and a dropped series. Target: TBD
+  2. Uncertainty:   95% band coverage 0.95 +- 0.02 on held-out stations, calibrated without the full data
+  3. Reproducible:  post, demo, dataset and model code all built from one library; tests and CI keep them
+                    in step
 
-Measurements:
+CURRENT BASELINE:  (set 2026-11-25)
+  Model:   joint two-target network, roughness 1e5, bump spacing 30 days, 100 steps
+  Post data, all station-days:   level error 0.153, bias -0.106 (Jensen correction on: 0.123, -0.002)
+  Post gap blocks PM10 / PM2.5:  joint 0.144 / 0.161, single-target 0.135 / 0.148, +-15-day 0.384 / 0.401
+
+    Demo group, lambda 1.2   Joint (corrected)   +-15-day
+    ----------------------   -----------------   --------
+    regular                              0.126      0.162
+    sparse                               0.123      0.243
+    very sparse                          0.147      0.460
+    long gap                             0.120      0.171
+    dropped series                       0.143      0.148
+
+  Bands, 95%, K = 1.22:  coverage 0.95-0.97 regular, 0.99-1.00 degraded groups; half-width +-0.13 to +-0.19
+
+CURRENT BOTTLENECK:
+  Downward bias from logging few-hour means, still in the post's main results, the CV and the model card.
+  Evidence: bias -0.106; the Jensen correction (learned b = 0.178) takes it to -0.002 and cuts level
+  error 0.153 -> 0.123, the biggest measured gain available.
+
+CURRENT STRATEGY:
+  Make the Jensen correction the default: re-run the look-ahead CV with it on, then the post, the Space
+  and the model card. After that, revisit smoothing: the CV-chosen roughness sits at the grid edge, and a
+  GBM tuned against the true level on four clean stations reached 0.141 vs the network's 0.152 on
+  station-days with data (the GBM itself was abandoned on 2026-12-01).
+
+OUT OF SCOPE:
+  Covariates (weather, traffic) and forecasting: the task is the prevailing level, not tomorrow's reading.
+  Re-tuning the demo per scenario or station group.
+  Paid Space hardware.
+
+MEASUREMENTS:
   True level: for each station and pollutant, the centred 31-day rolling mean of log(full-data daily mean),
   using at least 15 days in the window; exp() of that is the level.
     truth[s,p,d] = exp( mean_{d-15..d+15} log(full_daily_mean[s,p,.]) )
@@ -61,79 +85,27 @@ Measurements:
     (2, 15% of days kept), long gap (2, 90-120 day gaps), dropped series (2, one pollutant removed; scored
     on the dropped pollutant only).
 
-Baseline:
-  Post, 2026-10-09, uncorrected joint network vs single-target vs +-15-day mean, level error:
-
-    Setting                  Joint    Single   +-15-day
-    ----------------------   ------   ------   --------
-    gap blocks, PM10          0.144    0.135      0.384
-    gap blocks, PM2.5         0.161    0.148      0.401
-    dropped series            0.144    0.182      0.156
-    long gaps                 0.156    0.144      0.292
-    very sparse station       0.152    0.141      0.496
-
-  Post data, 2026-11-25, joint network with the Jensen correction, all station-days:
-    level error 0.153 -> 0.123, bias -0.106 -> -0.002
-
-  Demo, lambda = 1.2, 2026-11-25, bias-corrected joint ensemble (+-15-day mean scored 2026-10-26):
-
-    Group            Joint    +-15-day
-    --------------   ------   --------
-    regular           0.126      0.162
-    sparse            0.123      0.243
-    very sparse       0.147      0.460
-    long gap          0.120      0.171
-    dropped series    0.143      0.148
-
-  Bands, 2026-11-25, 95%, K = 1.22: coverage 0.95-0.97 on regular groups, 0.99-1.00 on long gaps, the
-  very sparse station and the dropped series; half-width +-0.13 on observed days, up to +-0.19.
-
-  Reference points: raw sparse readings miss the true level by 0.84 (PM2.5) and 0.70 (PM10). In an
-  untracked experiment (2026-11-20), a GBM with roughness tuned against the true level on four clean
-  stations scores 0.141-0.142 on station-days with data, against 0.152-0.154 for the joint network.
-
-Current bottleneck:
-  The post's main results still carry the -0.11 log bias from logging few-hour means. The Jensen
-  correction removes it (bias -0.106 -> -0.002) and cuts level error 0.153 -> 0.123, the biggest measured
-  gain available. Only the post's bands section and the demo use it; the CV, the post's earlier results and
-  the model card use the uncorrected fit.
-
-  Next in line: the CV-chosen smoothing (roughness 1e5) sits at the edge of the grid and flattens short
-  episodes. For the GBM, tuning against the true level on clean stations picked roughness 10 against the
-  look-ahead CV's 100, with held-out error 0.147 vs 0.193.
-
-Out of scope:
-  Covariates (weather, traffic) and forecasting: the task is the prevailing level, not tomorrow's reading.
-  Re-tuning the demo per scenario or station group.
-  Paid Space hardware.
-
-Files:
-  sparse_panel/          shared library, used by everything below
-    data.py              UCI download, daily means; uniform thinning (post) and label-based thinning (demo)
-    model.py             the joint two-target network: fit / predict, opt-in Jensen correction, row weights
-    intervals.py         bootstrap ensemble, calibration factor K, bands
-    baselines.py         31-day true level, +-15-day mean with area fallback
-    cv.py                look-ahead CV and best_config()              python -m sparse_panel.cv
-    interp_cv.py         earlier gap-filling CV, kept but unused      python -m sparse_panel.interp_cv
-    evaluate.py          the post's final fit and evaluation table    python -m sparse_panel.evaluate
-    paths.py             locations of data/, results/, outputs/
-  results/               tracked CV and evaluation results; the post reads cv_results.csv
-  blog/                  Quarto write-up rendered to markdown for the Hugging Face article editor
-    index.qmd            the blog post
-    _hf-markdown.lua     writes inline maths for the article editor and points figures at the Hub
-    thumbnail.png        the article's cover image (hand-picked)
-  space/                 Gradio app (app.py), Space card and requirements
-  dataset/               precompute.py (builds the demo's tables in outputs/, ~20 s) and the dataset card
-  model/                 model card and a runnable example; model.py is copied from sparse_panel/
-  publish.toml           what hf publish uploads: dataset, space and/or model
-  wait_for_space.py      CI helper: waits until the Space runs the uploaded app
-  tests/                 checks that the post's sparse data is reproduced exactly
-  experiments/           side studies outside the post's pipeline (not yet in git)
-    gbm/                 gradient boosting with the network's loss; roughness from CV, tuned, or by hand
-    intervals/           the bias correction and band schemes behind the post's bands section
-  data/, outputs/        downloaded data and generated tables (not in git)
-  .claude/settings.json  enables the dev plugin (project-docs skill) for Claude Code in this repo
-  README.md              repo front page: links, common commands, CI publishing
-  overview.txt           this file: why, objectives, metrics, baseline, bottleneck
-  telemetry.txt          dated log of experiments, decisions and changes, newest first
-  todolist.txt           work queue and experiment backlog (Todo+)
+SYSTEM:
+  UCI hourly data -> daily means -> thinning -> look-ahead CV -> network fit -> evaluate -> post / demo
+  data        sparse_panel/data.py        UCI Beijing Multi-Site download (CC BY 4.0) into data/; uniform
+                                          thinning (post) and label-based thinning (demo); pinned
+                                          station-file order
+  baselines   sparse_panel/baselines.py   full daily means (true level); sparse data (+-15-day mean with
+                                          area fallback)
+  model       sparse_panel/model.py       PyTorch; settings from the CV; opt-in Jensen correction
+  cv          sparse_panel/cv.py          model + baselines; writes results/cv_results.csv (tracked in git)
+  evaluate    sparse_panel/evaluate.py    best setting from results/; writes the post's evaluation table
+  intervals   sparse_panel/intervals.py   model with row weights; full-data fit as the known answer for K
+  blog        blog/index.qmd              library + results/; Quarto render to markdown; figures synced
+                                          to the prteek/assets bucket on the Hub
+  precompute  dataset/precompute.py       library; writes the demo tables to outputs/ (~20 s); published
+                                          by hand to the HF dataset prteek/sparse-panel-demo
+  app         space/app.py                Gradio; reads the HF dataset, or local outputs/ if present
+  model card  model/                      copy of model.py and a runnable example; CI runs it before upload
+  publish     publish.toml, .github/workflows/, wait_for_space.py: hf publish on push to main, using the
+              HF_TOKEN secret (Space, model, dataset card)
+  tests       tests/                      the post's sparse data must reproduce exactly
+  experiments experiments/ (not in git)   gbm/ needs xgboost and scikit-learn; intervals/ holds the bias
+                                          and band studies behind the post's bands section
+  Not in git: data/, outputs/. Also here: README.md (repo front page), .claude/settings.json (enables the
+  dev plugin), overview.txt, telemetry.txt, todolist.txt.
