@@ -1,23 +1,25 @@
-Publish:
-  ☐ Publish the article at huggingface.co/blog/prteek/sparse-panel-modelling (render index.qmd, paste the .md, upload assets/ figures)
-  ☐ First CI run: merge to main and check the three publish workflows (HF_TOKEN set by the user)
-
 Migration:
-  ☐ Delete posts/beijing_air_quality from regression_room once every post has its own repo (keep regression_room until the last)
+  ☐ Delete posts/beijing_air_quality from regression_room once every post has its own repo (keep regression_room until the last) @infra @perf
 
 Model:
-  ☐ Fix the low bias (−0.13 log) in the blog post: cfg["jensen"] exists (experiments/intervals/bias.py: −0.106 → −0.002, level error 0.153 → 0.123); re-run the CV with it on, then the post, Space and model card
-  ☐ Paste the post's new "Confidence bands" section into the article (figures, dataset, Space and model card already published 2026-11-25)
-  ☐ Calibrate K without the full data (thin rich stations as the known answer), as the post suggests for real panels
-  ☐ Add a shared citywide daily effect (same-day correlation across stations is 0.95), check gains on observed and unobserved days; re-run the blog post (simple same-day averages beat the network on dense days and the dropped series)
-  ☐ Optionally widen the CV grid (roughness 1e6, 25/50 steps): current best is at the grid edge
+  ☐ Fix the low bias (−0.13 log) in the blog post: cfg["jensen"] exists (experiments/intervals/bias.py: −0.106 → −0.002, level error 0.153 → 0.123); re-run the CV with it on, then the post, Space and model card @model @perf @gain(−0.03 level error)
+  ☐ Calibrate K without the full data (thin rich stations as the known answer), as the post suggests for real panels @eval @dev
+  ☐ Add a shared citywide daily effect (same-day correlation across stations is 0.95), check gains on observed and unobserved days; re-run the blog post (simple same-day averages beat the network on dense days and the dropped series) @model @dev
+  ☐ Optionally widen the CV grid (roughness 1e6, 25/50 steps): current best is at the grid edge @model @perf
+  ☐ Decide on the GBM experiments (experiments/gbm): GBM with roughness tuned on the 31-day MA of 4 clean stations beats the network on days with data (0.141 vs 0.152) but loses on long gaps, very sparse and dropped series; try the same supervised tuning for the network's roughness @model @dev @gain(−0.01 level error)
+  ☐ Commit experiments/ (gbm/, intervals/): committed docs and the post cite intervals/bias.py and intervals.py, but the folder is untracked @infra @perf
 
 Backlog:
-  ☐ Add the GAM as a fourth estimator: rebuild the mgcv scripts (area curves + station factor-smooth deviations, hand-picked k/4) and add them to precompute.py (needs R offline only)
-  ☐ Investigate why the joint network loses to the ±15-day mean on dropped series (0.173 vs 0.148 at λ = 1.2) when it won in the blog post
-  ☐ Reshuffle labels: precompute a few label seeds and add a control to switch between them
+  ☐ Add the GAM as a fourth estimator: rebuild the mgcv scripts (area curves + station factor-smooth deviations, hand-picked k/4) and add them to precompute.py (needs R offline only) @model @dev
+  ☐ Investigate why the joint network loses to the ±15-day mean on dropped series (0.173 vs 0.148 at λ = 1.2) when it won in the blog post @eval @perf
+    ☐ Re-score the ±15-day mean on the dropped series with the 2026-11-25 precompute: the bias-corrected joint network now scores 0.143, which may already close this @eval
+  ☐ Reshuffle labels: precompute a few label seeds and add a control to switch between them @comms @perf
 
 Archive:
+  ✔ Migrate summary.md / decisions.md into telemetry.md and README (Baseline, Current bottleneck) (history rebuilt from 10 + 9 commits) @done(26-12-01)
+  ✔ Paste the post's new "Confidence bands" section into the article (figures, dataset, Space and model card already published 2026-11-25) (live on the article, checked 2026-12-01; paste date not recorded) @done(26-12-01)
+  ✔ Publish the article at huggingface.co/blog/prteek/sparse-panel-modelling (render index.qmd, paste the .md, upload assets/ figures) (live, checked 2026-12-01; publish date not recorded) @done(26-12-01)
+  ✔ First CI run: merge to main and check the three publish workflows (HF_TOKEN set by the user) (Space, model and dataset card workflows passed on dc29391) @done(26-10-27)
   ✔ Rename the GitHub repo to prteek/sparse-panel-modelling (old URL redirects); Hugging Face repos keep sparse-panel-demo @done(26-10-26)
   ✔ CI workflows publishing the Space, model and dataset card to Hugging Face on push to main @done(26-10-26)
   ✔ Move the write-up and its code in: shared sparse_panel library, results reproduced exactly @done(26-10-26)
