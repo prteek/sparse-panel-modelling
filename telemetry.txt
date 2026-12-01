@@ -1,11 +1,6 @@
 Title: sparse-panel-modelling telemetry
 Updated: 2026-12-01
 
-Error means level error unless stated: the mean absolute log error of a prediction against the true level
-(the centred 31-day mean of log full-data daily means), one weight per station-day. 0.10 is about 10%.
-Entries before 2026-12-01 were rebuilt from the git history of the old summary.md and decisions.md, the
-commit messages, the paper's original notes, and the untracked experiment results (dated by file time).
-
 2026-12-01:
   Change: project docs moved to overview.txt + telemetry.txt + todolist.txt
     The old summary.md and decisions.md were rebuilt into this log from all 23 commits in the repo
