@@ -169,7 +169,7 @@ Updated: 2026-12-01
 
   Change: publishing via the hf-publish extension
     A publish.toml listing what to upload for dataset, space and model replaces the publish.sh script, and
-    the three CI workflows call `hf publish`.
+    the three CI workflows call hf publish.
 
 2026-10-28:
   Change: Space controls moved from the sidebar into a row above the plot

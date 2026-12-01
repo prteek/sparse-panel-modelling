@@ -125,13 +125,14 @@ Files:
   space/                 Gradio app (app.py), Space card and requirements
   dataset/               precompute.py (builds the demo's tables in outputs/, ~20 s) and the dataset card
   model/                 model card and a runnable example; model.py is copied from sparse_panel/
-  publish.toml           what `hf publish` uploads: dataset, space and/or model
+  publish.toml           what hf publish uploads: dataset, space and/or model
   wait_for_space.py      CI helper: waits until the Space runs the uploaded app
   tests/                 checks that the post's sparse data is reproduced exactly
   experiments/           side studies outside the post's pipeline (not yet in git)
     gbm/                 gradient boosting with the network's loss; roughness from CV, tuned, or by hand
     intervals/           the bias correction and band schemes behind the post's bands section
   data/, outputs/        downloaded data and generated tables (not in git)
+  .claude/settings.json  enables the dev plugin (project-docs skill) for Claude Code in this repo
   README.md              repo front page: links, common commands, CI publishing
   overview.txt           this file: why, objectives, metrics, baseline, bottleneck
   telemetry.txt          dated log of experiments, decisions and changes, newest first
